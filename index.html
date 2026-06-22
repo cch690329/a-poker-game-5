@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.1, maximum-scale=5.0, user-scalable=yes">
+    <title>撲克牌記憶翻牌遊戲</title>
+    <style>
+        :root {
+            --bg-p1: #ff4d4d; /* 紅 */
+            --bg-p2: #4dff4d; /* 綠 */
+            --bg-p3: #ffff4d; /* 黃 */
+            --bg-p4: #ffffff; /* 白 */
+        }
+
+        html {
+            /* 確保縮小畫面時，背景色不會因為 viewport 變大而出現白邊 */
+            min-width: fit-content;
+            min-height: 100vh;
+        }
+
+        body {
+            font-family: "Helvetica Neue", Helvetica, Arial, "微軟正黑體", sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #333; /* 初始背景 */
+            transition: background-color 0.5s;
+            text-align: center;
+            color: #000;
+            /* 讓 body 內容可以完整撐開，配合 html 的 fit-content */
+            min-width: fit-content;
+            min-height: 100vh;
+        }
+
+        /* 隱藏/顯示區塊 */
+        .hidden { display: none !important; }
+
+        /* --- 開始畫面 --- */
+        #setup-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            width: 90%;
+            max-width: 500px;
+            /* 確保層級在最上層 */
+            z-index: 100;
+        }
+        
+        .player-icons {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 30px;
+            flex-wrap: wrap;
+        }
+
+        .player-btn {
+            background: #f0f0f0;
+            border: 2px solid #ccc;
+            border-radius: 10px;
+            padding: 15px;
+            cursor: pointer;
+            font-size: 20px;
+            transition: transform 0.2s, border-color 0.2s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 80px;
+            margin: 10px;
+        }
+
+        .player-btn:hover {
+            transform: scale(1.1);
+            border-color: #007bff;
+        }
+
+        .icon-text {
+            font-size: 32px;
+            margin-bottom: 5px;
+        }
+
+        /* --- 遊戲畫面 --- */
+        #game-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            /* 移除 overflow-x: auto; 完全交由原生瀏覽器的手勢縮放處理 */
+            box-sizing: border-box;
+        }
+
+        #info-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+            max-width: 1200px;
+            min-width: 800px; /* 對齊排局的最小寬度 */
+            background: rgba(255,255,255,0.8);
+            padding: 10px 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            box-sizing: border-box;
+            font-weight: bold;
+            font-size: 18px;
+        }
+
+        #scores span { margin: 0 10px; padding: 5px 10px; border-radius: 5px; }
+        .active-player { border: 2px solid #000; background: rgba(0,0,0,0.1); }
+
+        /* 牌局設定：固定 4列 x 13行 */
+        #board {
+            display: grid;
+            grid-template-columns: repeat(13, 1fr);
+            grid-template-rows: repeat(4, 1fr);
+            gap: 8px;
+            width: 100%;
+            min-width: 800px; /* 確保牌面比例不會被擠壓，縮放時維持原樣 */
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        /* --- 撲克牌樣式 --- */
+        .card {
+            aspect-ratio: 2 / 3;
+            perspective: 1000px;
+            cursor: pointer;
+        }
+
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.5s cubic-bezier(0.4, 0.2, 0.2, 1);
+            transform-style: preserve-3d;
+        }
+
+        .card.flipped .card-inner, .card.matched .card-inner {
+            transform: rotateY(180deg);
+        }
+
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: 6px;
+            box-shadow: 1px 1px 3px rgba(0,0,0,0.4);
+        }
+
+        /* 牌背 */
+        .card-back {
+            background: repeating-linear-gradient(
+                45deg,
+                #1a365d,
+                #1a365d 10px,
+                #2a4365 10px,
+                #2a4365 20px
+            );
+            border: 3px solid #fff;
+        }
+
+        /* 牌面 */
+        .card-front {
+            background-color: #fff;
+            transform: rotateY(180deg);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 4px;
+            box-sizing: border-box;
+            position: relative;
+        }
+
+        .card-front.red-suit { color: #d00; }
+        .card-front.black-suit { color: #000; }
+
+        .corner {
+            font-size: clamp(10px, 1.5vw, 18px);
+            line-height: 1;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .top-left { align-self: flex-start; }
+        .bottom-right { align-self: flex-end; transform: rotate(180deg); }
+        
+        .center-suit {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: clamp(20px, 3vw, 40px);
+        }
+
+        /* --- 結束畫面 --- */
+        #end-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            width: 90%;
+            max-width: 400px;
+            z-index: 100;
+        }
+
+        #end-screen h2 { margin-top: 0; }
+        #final-scores { text-align: left; margin-bottom: 20px; font-size: 18px; line-height: 1.6; }
+        .play-again-btn {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 18px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .play-again-btn:hover { background: #218838; }
+
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen">
+        <h1>撲克牌記憶遊戲</h1>
+        <p>請選擇玩家人數：</p>
+        <div class="player-icons">
+            <button class="player-btn" onclick="startGame(1)">
+                <span class="icon-text">👤</span>
+                1人
+            </button>
+            <button class="player-btn" onclick="startGame(2)">
+                <span class="icon-text">👥</span>
+                2人
+            </button>
+            <button class="player-btn" onclick="startGame(3)">
+                <span class="icon-text">👤👥</span>
+                3人
+            </button>
+            <button class="player-btn" onclick="startGame(4)">
+                <span class="icon-text">👥👥</span>
+                4人
+            </button>
+        </div>
+    </div>
+
+    <div id="game-screen" class="hidden">
+        <div id="info-bar">
+            <div id="status-text">目前輪到: 玩家 1</div>
+            <div id="scores"></div>
+            <div id="timer-display">時間: 00:00</div>
+        </div>
+        <div id="board"></div>
+    </div>
+
+    <div id="end-screen" class="hidden">
+        <h2>遊戲結束！</h2>
+        <div id="final-scores"></div>
+        <p id="final-time"></p>
+        <button class="play-again-btn" onclick="resetGame()">再玩一次</button>
+    </div>
+
+    <script>
+        const suits = ['♠', '♥', '♦', '♣'];
+        const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+        const bgColors = ['var(--bg-p1)', 'var(--bg-p2)', 'var(--bg-p3)', 'var(--bg-p4)'];
+        const colorNames = ['紅色', '綠色', '黃色', '白色'];
+
+        let numPlayers = 1;
+        let currentPlayer = 0;
+        let scores = [];
+        let cards = [];
+        let flippedCards = [];
+        let matchedPairs = 0;
+        let isLockBoard = false;
+        
+        let startTime;
+        let timerInterval;
+
+        // 啟動遊戲
+        function startGame(players) {
+            numPlayers = players;
+            currentPlayer = 0;
+            scores = Array(numPlayers).fill(0);
+            matchedPairs = 0;
+            flippedCards = [];
+            isLockBoard = false;
+
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+
+            updatePlayerUI();
+            initBoard();
+            startTimer();
+        }
+
+        // 初始化牌局
+        function initBoard() {
+            const board = document.getElementById('board');
+            board.innerHTML = '';
+            
+            // 產生 52 張牌
+            cards = [];
+            for (let suit of suits) {
+                for (let rank of ranks) {
+                    cards.push({ suit, rank });
+                }
+            }
+
+            // 洗牌 (Fisher-Yates 演算法)
+            for (let i = cards.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [cards[i], cards[j]] = [cards[j], cards[i]];
+            }
+
+            // 渲染 DOM
+            cards.forEach((card, index) => {
+                const cardEl = document.createElement('div');
+                cardEl.classList.add('card');
+                cardEl.dataset.rank = card.rank;
+                cardEl.dataset.index = index;
+                
+                const isRed = card.suit === '♥' || card.suit === '♦';
+                const suitColorClass = isRed ? 'red-suit' : 'black-suit';
+
+                cardEl.innerHTML = `
+                    <div class="card-inner">
+                        <div class="card-face card-back"></div>
+                        <div class="card-face card-front ${suitColorClass}">
+                            <div class="corner top-left">${card.rank}<br>${card.suit}</div>
+                            <div class="center-suit">${card.suit}</div>
+                            <div class="corner bottom-right">${card.rank}<br>${card.suit}</div>
+                        </div>
+                    </div>
+                `;
+
+                cardEl.addEventListener('click', () => flipCard(cardEl));
+                board.appendChild(cardEl);
+            });
+        }
+
+        // 翻牌邏輯
+        function flipCard(cardEl) {
+            if (isLockBoard) return;
+            if (cardEl === flippedCards[0]) return; // 防止連點同一張
+            if (cardEl.classList.contains('matched')) return;
+
+            cardEl.classList.add('flipped');
+            flippedCards.push(cardEl);
+
+            if (flippedCards.length === 2) {
+                checkMatch();
+            }
+        }
+
+        // 檢查是否配對成功
+        function checkMatch() {
+            isLockBoard = true;
+            const [card1, card2] = flippedCards;
+            const isMatch = card1.dataset.rank === card2.dataset.rank;
+
+            if (isMatch) {
+                // 得分
+                scores[currentPlayer]++;
+                matchedPairs++;
+                
+                card1.classList.add('matched');
+                card2.classList.add('matched');
+                
+                updatePlayerUI();
+                resetFlippedState();
+
+                // 檢查是否遊戲結束
+                if (matchedPairs === 26) {
+                    endGame();
+                } else {
+                    // 得分者可繼續翻牌，不換人
+                }
+            } else {
+                // 沒得分，蓋牌並換人
+                setTimeout(() => {
+                    card1.classList.remove('flipped');
+                    card2.classList.remove('flipped');
+                    currentPlayer = (currentPlayer + 1) % numPlayers;
+                    updatePlayerUI();
+                    resetFlippedState();
+                }, 1000);
+            }
+        }
+
+        // 重置翻牌狀態
+        function resetFlippedState() {
+            flippedCards = [];
+            isLockBoard = false;
+        }
+
+        // 更新 UI (玩家分數與背景色)
+        function updatePlayerUI() {
+            // 背景色替換
+            document.body.style.backgroundColor = bgColors[currentPlayer];
+
+            // 狀態列更新
+            document.getElementById('status-text').innerText = `目前輪到: 玩家 ${currentPlayer + 1} (${colorNames[currentPlayer]})`;
+
+            // 分數更新
+            const scoresContainer = document.getElementById('scores');
+            scoresContainer.innerHTML = '';
+            for (let i = 0; i < numPlayers; i++) {
+                const scoreSpan = document.createElement('span');
+                scoreSpan.innerText = `玩家 ${i + 1}: ${scores[i]} 分`;
+                if (i === currentPlayer) {
+                    scoreSpan.classList.add('active-player');
+                }
+                scoresContainer.appendChild(scoreSpan);
+            }
+        }
+
+        // 計時器功能
+        function startTimer() {
+            startTime = Date.now();
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                const diff = Math.floor((Date.now() - startTime) / 1000);
+                const m = String(Math.floor(diff / 60)).padStart(2, '0');
+                const s = String(diff % 60).padStart(2, '0');
+                document.getElementById('timer-display').innerText = `時間: ${m}:${s}`;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            clearInterval(timerInterval);
+            const diff = Math.floor((Date.now() - startTime) / 1000);
+            const m = String(Math.floor(diff / 60)).padStart(2, '0');
+            const s = String(diff % 60).padStart(2, '0');
+            return `${m}分${s}秒`;
+        }
+
+        // 遊戲結束
+        function endGame() {
+            const finalTime = stopTimer();
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.remove('hidden');
+            
+            // 由於結束畫面也是在網頁裡，讓背景色恢復成柔和一點的顏色
+            document.body.style.backgroundColor = "#e0e0e0";
+
+            let resultHTML = '';
+            let maxScore = Math.max(...scores);
+            let winners = [];
+
+            scores.forEach((score, index) => {
+                resultHTML += `<div>玩家 ${index + 1}： ${score} 分</div>`;
+                if (score === maxScore) winners.push(index + 1);
+            });
+
+            if (numPlayers > 1) {
+                resultHTML += `<h3 style="color:#d00;">贏家：玩家 ${winners.join(', ')}</h3>`;
+            }
+
+            document.getElementById('final-scores').innerHTML = resultHTML;
+            document.getElementById('final-time').innerText = `總耗時：${finalTime}`;
+        }
+
+        // 回到設定畫面
+        function resetGame() {
+            document.body.style.backgroundColor = "#333";
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('setup-screen').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
